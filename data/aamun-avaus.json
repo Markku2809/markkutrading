@@ -1,58 +1,57 @@
 {
-  "decision": "epäselvä – ei treidiä",
-  "day_direction": "epäselvä",
-  "confidence": "heikko",
-  "summary": "US500-futuurin hinta, trendi ja momentum ovat ristiriidassa.",
+  "decision": "put-setup nyt",
+  "day_direction": "todennäköinen laskupäivä",
+  "confidence": "kohtalainen",
+  "summary": "US500-futuurin tuore hinta, lyhyt trendi ja momentum kallistuvat laskupäivään.",
   "reasons": [
-    "Hinta 7076.50 suhteessa EMA20-tasoon 7099.41 ja EMA50-tasoon 7105.32.",
-    "30 minuutin RSI(14) on 27.3.",
-    "Viimeisimmän 30 minuutin muutoksen suunta on +0.00 %.",
-    "Hintadatan ikä on 0.8 tuntia.",
-    "Ristiriita tarkoittaa kriteerien mukaan ei treidiä."
+    "Hinta 6943.50 suhteessa EMA20-tasoon 6981.83 ja EMA50-tasoon 7028.03.",
+    "30 minuutin RSI(14) on 30.3.",
+    "Viimeisimmän 30 minuutin muutoksen suunta on +0.07 %.",
+    "Hintadatan ikä on 0.2 tuntia."
   ],
-  "rise_scenario": "Noususkenaario vahvistuu, jos US500-futuuri pysyy EMA20:n (7099.41) yläpuolella ja murtaa lasketun vastuksen 7194.25.",
-  "fall_scenario": "Laskuskenaario vahvistuu, jos hinta jää EMA20:n (7099.41) alle ja rikkoo lasketun tuen 7038.75.",
-  "invalidation": "Odota tuoretta hintaa ja selkeää rakennetta.",
-  "generated_at": "2026-12-15T00:45:45.523218+02:00",
+  "rise_scenario": "Noususkenaario vahvistuu, jos US500-futuuri pysyy EMA20:n (6981.83) yläpuolella ja murtaa lasketun vastuksen 7126.00.",
+  "fall_scenario": "Laskuskenaario vahvistuu, jos hinta jää EMA20:n (6981.83) alle ja rikkoo lasketun tuen 6931.50.",
+  "invalidation": "Laskunäkemys mitätöityy, jos hinta nousee EMA20:n 6981.83 yläpuolelle ja pysyy siellä.",
+  "generated_at": "2026-12-16T03:16:02.701455+02:00",
   "instrument": "ES=F (US500/S&P 500 E-mini -viitefutuuri; ei varmennettu IG-instrumentti)",
-  "price_time": "2026-12-14T21:59:58+00:00",
-  "support": 7038.75,
-  "resistance": 7194.25,
-  "ema20": 7099.41,
-  "ema50": 7105.32,
-  "rsi14": 27.3,
+  "price_time": "2026-12-16T01:06:00+00:00",
+  "support": 6931.5,
+  "resistance": 7126.0,
+  "ema20": 6981.83,
+  "ema50": 7028.03,
+  "rsi14": 30.3,
   "markets": [
     {
       "name": "US500-futuuri",
-      "price": 7076.5,
-      "change_pct": 0.0
+      "price": 6943.5,
+      "change_pct": 0.07
     },
     {
       "name": "S&P 500 käteinen",
-      "price": 6984.58,
-      "change_pct": 0.0
-    },
-    {
-      "name": "Nasdaq 100",
-      "price": 25951.63,
+      "price": 6893.46,
       "change_pct": -0.0
     },
     {
+      "name": "Nasdaq 100",
+      "price": 25728.48,
+      "change_pct": 0.0
+    },
+    {
       "name": "Kulta",
-      "price": 3686.5,
+      "price": 3718.4,
       "change_pct": 0.0
     },
     {
       "name": "DAX",
-      "price": 25358.32,
-      "change_pct": -0.19
+      "price": 25141.77,
+      "change_pct": -0.1
     }
   ],
   "sources": [
     {
       "title": "Yahoo Finance – S&P 500 E-mini Futures (ES=F)",
       "url": "https://finance.yahoo.com/quote/ES=F/",
-      "published_at": "2026-12-14T21:59:58+00:00"
+      "published_at": "2026-12-16T01:06:00+00:00"
     },
     {
       "title": "TradingView – OANDA US500 graafi",
@@ -64,7 +63,7 @@
   "ig_note": "IG:n US500-instrumenttia ei ole varmennettu. Älä käytä viitetasoja sellaisenaan toimeksiantoon.",
   "errors": [
     "Uutiset: HTTP Error 429: Too Many Requests",
-    "Analyytikot: Expecting value: line 1 column 1 (char 0)"
+    "Analyytikot: HTTP Error 429: Too Many Requests"
   ],
   "disclaimer": "Ei sijoitusneuvontaa. Ei tuotto- tai riskittömyystakuuta. Kauppaa ei suoriteta käyttäjän puolesta."
 }
