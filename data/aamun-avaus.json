@@ -1,57 +1,58 @@
 {
-  "decision": "call-setup nyt",
-  "day_direction": "todennäköinen nousupäivä",
-  "confidence": "kohtalainen",
-  "summary": "US500-futuurin tuore hinta, lyhyt trendi ja momentum kallistuvat nousupäivään.",
+  "decision": "epäselvä – ei treidiä",
+  "day_direction": "epäselvä",
+  "confidence": "heikko",
+  "summary": "US500-futuurin hinta, trendi ja momentum ovat ristiriidassa.",
   "reasons": [
-    "Hinta 7244.25 suhteessa EMA20-tasoon 7235.22 ja EMA50-tasoon 7202.86.",
-    "30 minuutin RSI(14) on 59.8.",
-    "Viimeisimmän 30 minuutin muutoksen suunta on +0.00 %.",
-    "Hintadatan ikä on 0.2 tuntia."
+    "Hinta 7407.25 suhteessa EMA20-tasoon 7396.07 ja EMA50-tasoon 7358.44.",
+    "30 minuutin RSI(14) on 70.3.",
+    "Viimeisimmän 30 minuutin muutoksen suunta on -0.02 %.",
+    "Hintadatan ikä on 0.2 tuntia.",
+    "Ristiriita tarkoittaa kriteerien mukaan ei treidiä."
   ],
-  "rise_scenario": "Noususkenaario vahvistuu, jos US500-futuuri pysyy EMA20:n (7235.22) yläpuolella ja murtaa lasketun vastuksen 7276.75.",
-  "fall_scenario": "Laskuskenaario vahvistuu, jos hinta jää EMA20:n (7235.22) alle ja rikkoo lasketun tuen 7100.50.",
-  "invalidation": "Nousunäkemys mitätöityy, jos hinta palautuu EMA20:n 7235.22 alle eikä palaudu nopeasti.",
-  "generated_at": "2026-12-18T13:23:17.290810+02:00",
+  "rise_scenario": "Noususkenaario vahvistuu, jos US500-futuuri pysyy EMA20:n (7396.07) yläpuolella ja murtaa lasketun vastuksen 7415.50.",
+  "fall_scenario": "Laskuskenaario vahvistuu, jos hinta jää EMA20:n (7396.07) alle ja rikkoo lasketun tuen 7236.00.",
+  "invalidation": "Odota tuoretta hintaa ja selkeää rakennetta.",
+  "generated_at": "2026-12-21T15:04:10.329569+02:00",
   "instrument": "ES=F (US500/S&P 500 E-mini -viitefutuuri; ei varmennettu IG-instrumentti)",
-  "price_time": "2026-12-18T11:13:13+00:00",
-  "support": 7100.5,
-  "resistance": 7276.75,
-  "ema20": 7235.22,
-  "ema50": 7202.86,
-  "rsi14": 59.8,
+  "price_time": "2026-12-21T12:54:03+00:00",
+  "support": 7236.0,
+  "resistance": 7415.5,
+  "ema20": 7396.07,
+  "ema50": 7358.44,
+  "rsi14": 70.3,
   "markets": [
     {
       "name": "US500-futuuri",
-      "price": 7244.25,
-      "change_pct": 0.0
+      "price": 7407.25,
+      "change_pct": -0.02
     },
     {
       "name": "S&P 500 käteinen",
-      "price": 7196.6,
+      "price": 7301.33,
       "change_pct": -0.02
     },
     {
       "name": "Nasdaq 100",
-      "price": 27406.29,
-      "change_pct": -0.02
+      "price": 27826.76,
+      "change_pct": -0.01
     },
     {
       "name": "Kulta",
-      "price": 3668.5,
-      "change_pct": 0.04
+      "price": 3651.9,
+      "change_pct": -0.0
     },
     {
       "name": "DAX",
-      "price": 25314.29,
-      "change_pct": 0.0
+      "price": 25794.78,
+      "change_pct": -0.0
     }
   ],
   "sources": [
     {
       "title": "Yahoo Finance – S&P 500 E-mini Futures (ES=F)",
       "url": "https://finance.yahoo.com/quote/ES=F/",
-      "published_at": "2026-12-18T11:13:13+00:00"
+      "published_at": "2026-12-21T12:54:03+00:00"
     },
     {
       "title": "TradingView – OANDA US500 graafi",
