@@ -586,6 +586,15 @@
     .metric:last-child { border-bottom: 0; }
     .metric span { color: var(--muted); }
     .metric strong { text-align: right; }
+    .delta-note {
+      margin: 0;
+      padding: 9px 0;
+      border-bottom: 1px solid #e7efeb;
+      color: #49685b;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .chain-table-wrap input[aria-invalid="true"] { border-color: var(--danger); background: #fff3f1; }
 
     .risk-tag {
       display: inline-block;
@@ -782,6 +791,8 @@
             </label>
           </div>
 
+          <p id="legacyIvNotice" class="notice" hidden>Vanhan tallennuksen IV-luvut 0–1 muunnettiin prosenttiyksiköiksi aiemman laskennan mukaisesti. Tarkista arvot ennen laskentaa.</p>
+          <p id="ocrReview" class="notice" hidden>Tarkista tuote, eräpäivä, maturiteettihinta ja taulukon arvot alkuperäisestä kuvasta. Kuvanluku voi kadottaa desimaalierottimen tai miinusmerkin. Osa IV-arvoista voi olla täydennetty muilta riveiltä.</p>
           <div class="table-toolbar">
             <p id="rowCount">0 strike-riviä. Tarvitaan vähintään yksi OTM put ja yksi OTM call.</p>
             <div class="toolbar-buttons">
@@ -814,7 +825,7 @@
 
           <div class="paste-box" id="pasteBox">
             <label class="field" for="pasteArea">Liitä rivejä</label>
-            <p class="paste-help">Yksi strike per rivi: strike, call IV, call SELL, call BUY, put SELL, put BUY, put IV. Erottele tabulaattorilla, puolipisteellä tai välilyönneillä.</p>
+            <p class="paste-help">Liitä yhdeksän saraketta taulukon järjestyksessä tai seitsemän ilman deltoja. Erottele tabulaattorilla, puolipisteellä tai välilyönneillä. Käytä tyhjille kentille tabulaattoria tai puolipistettä.</p>
             <textarea class="paste-area" id="pasteArea" placeholder="6050  19.74  280.4  283.4  37.8  40.8  19.74"></textarea>
             <button class="secondary-button" id="importPasteButton" type="button">Tuo rivit taulukkoon</button>
           </div>
@@ -828,7 +839,7 @@
           </details>
 
           <div class="analysis-action">
-            <p>Delta luetaan kuvasta, jos se näkyy; muuten se arvioidaan IV:n, maturiteettihinnan ja jäljellä olevan ajan perusteella. Tulokset ovat päätöksenteon tukea, eivät toimeksianto.</p>
+            <p>Syötä option oma delta. PUT on negatiivinen ja CALL positiivinen. Tyhjä delta arvioidaan maturiteettihinnasta, jäljellä olevasta ajasta ja IV:stä. Syötä IV prosentteina, esimerkiksi 16,4 tarkoittaa 16,4 %.</p>
             <button class="primary-button" id="analyzeButton" type="button">Laske avauspaikat →</button>
           </div>
         </div>
@@ -906,6 +917,28 @@
         }).format(value);
       }
 
+      const signedDelta = new Intl.NumberFormat("fi-FI", {
+        minimumFractionDigits: 3, maximumFractionDigits: 3, signDisplay: "exceptZero"
+      });
+
+      function deltaInterpretation(netDelta) {
+        // The neutral band is a display convention per pair. It never affects strike selection.
+        if (Math.abs(netDelta) <= 0.010 + Number.EPSILON) {
+          return "Positio on likimain suuntaneutraali. Nettodelta on lähellä nollaa (±0,010 paria kohti).";
+        }
+        return netDelta > 0
+          ? "Positio hyötyy pienestä noususta, jos muut tekijät pysyvät ennallaan."
+          : "Positio hyötyy pienestä laskusta, jos muut tekijät pysyvät ennallaan.";
+      }
+
+      function invalidateResults() {
+        resultsPanel.classList.remove("visible");
+        resultsBody.replaceChildren();
+        validationBox.style.display = "none";
+        debugTableWrap.textContent = "Tiedot päivittyvät, kun painat “Laske avauspaikat”.";
+        chainBody.querySelectorAll('[aria-invalid="true"]').forEach(input => input.removeAttribute("aria-invalid"));
+      }
+
       function money(value, currency) {
         if (!Number.isFinite(value)) return "–";
         return new Intl.NumberFormat("fi-FI", {
@@ -942,6 +975,8 @@
       }
 
       function renderTable() {
+        invalidateResults();
+        document.getElementById("ocrReview").hidden = !chainRows.some(row => row.fromOcr);
         chainBody.innerHTML = "";
         chainRows
           .sort((a, b) => (numberValue(a.strike) || 0) - (numberValue(b.strike) || 0))
@@ -951,12 +986,15 @@
             keys.forEach((key) => {
               const td = document.createElement("td");
               const input = document.createElement("input");
-              input.type = "number";
-              input.step = "0.01";
-              input.inputMode = "decimal";
+              const isDelta = key.endsWith("Delta");
+              // Keep the sign and decimal comma. A number input can silently turn them into a blank.
+              input.type = isDelta ? "text" : "number";
+              if (!isDelta) input.step = "any";
+              input.inputMode = isDelta ? "text" : "decimal";
               input.value = row[key] ?? "";
               input.setAttribute("aria-label", `${key}, rivi ${index + 1}`);
               input.addEventListener("input", () => {
+                invalidateResults();
                 chainRows[index][key] = input.value;
                 saveState();
               });
@@ -983,6 +1021,7 @@
 
       function saveState() {
         const payload = {
+          ivUnit: "percent",
           fields: Object.fromEntries(Object.entries(fields).map(([key, element]) => [key, element.value])),
           chainRows
         };
@@ -996,13 +1035,30 @@
           Object.entries(saved.fields || {}).forEach(([key, value]) => {
             if (fields[key]) fields[key].value = value;
           });
-          if (Array.isArray(saved.chainRows)) chainRows = saved.chainRows;
+          if (Array.isArray(saved.chainRows)) {
+            chainRows = saved.chainRows;
+            // Legacy saves treated 0 < IV <= 1 as a fraction. Preserve their original meaning.
+            if (!saved.ivUnit) {
+              for (const row of chainRows) {
+                for (const key of ["putIv", "callIv"]) {
+                  const iv = parseDecimal(row[key]);
+                  if (iv > 0 && iv <= 1) {
+                    row[key] = String(Number((iv * 100).toPrecision(14)));
+                    document.getElementById("legacyIvNotice").hidden = false;
+                  }
+                }
+              }
+            }
+          }
         } catch (error) {
           console.warn("Tallennettujen tietojen palautus epäonnistui.", error);
         }
       }
 
-      Object.values(fields).forEach((field) => field.addEventListener("input", saveState));
+      Object.values(fields).forEach((field) => field.addEventListener("input", () => {
+        invalidateResults();
+        saveState();
+      }));
 
       function showSelectedImages(files, { append = false } = {}) {
         const incoming = Array.from(files || []).filter((file) => file.type.startsWith("image/"));
@@ -1254,8 +1310,10 @@
 
       function parseMaturityFromText(text) {
         const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-        const headingIndex = lines.findIndex((line) => /\bCALLS?\b.*\bPUTS?\b|\bCALLS?\b|\bPUTS?\b/i.test(line));
-        const searchLines = headingIndex > 0 ? lines.slice(Math.max(0, headingIndex - 5), headingIndex + 1) : lines.slice(0, 12);
+        // The first quote in a broken-up table is not the maturity price.
+        const headingIndex = lines.findIndex(line => /\b(CALLS?|PUTS?|STRIKE|SELL|BUY|DELTA|IV)\b/i.test(line));
+        if (headingIndex < 1) return NaN;
+        const searchLines = lines.slice(Math.max(0, headingIndex - 5), headingIndex);
         const candidates = searchLines.flatMap((line) => {
           const exact = line.match(/^\s*([0-9O][0-9O.,]{2,})\s*$/i);
           if (!exact) return [];
@@ -1309,8 +1367,10 @@
           row.putSell = String(right[0]);
           row.putBuy = String(right[1]);
 
-          const callIv = left.slice(0, -2).find(plausibleIv);
-          const putIv = [...right.slice(2)].reverse().find(plausibleIv);
+          // Plain OCR text loses column positions and signs. Do not treat a delta as IV.
+          const likelyIv = value => value > 1 && plausibleIv(value);
+          const callIv = left.slice(0, -2).find(likelyIv);
+          const putIv = [...right.slice(2)].reverse().find(likelyIv);
           if (Number.isFinite(callIv)) row.callIv = String(callIv);
           if (Number.isFinite(putIv)) row.putIv = String(putIv);
           rows.push(row);
@@ -1587,25 +1647,32 @@ ${combinedText || "Tekstiä ei tunnistettu."}`);
           if (detectedUnderlying) fields.underlying.value = detectedUnderlying;
           if (detectedExpiry.value) fields.expiry.value = detectedExpiry.value;
           if (Number.isFinite(detectedMaturity)) fields.maturityPrice.value = detectedMaturity;
-          chainRows = completed.rows;
+          chainRows = completed.rows.map(row => ({ ...row, fromOcr: true }));
+          document.getElementById("legacyIvNotice").hidden = true;
           renderTable();
           saveState();
           ocrProgress.style.width = "100%";
 
-          const notices = [`${totalImages} kuvaa yhdistettiin strike-hinnan perusteella.`];
+          const notices = totalImages > 1 ? [`${totalImages} kuvaa yhdistettiin strike-hinnan perusteella.`] : [];
           if (duplicatesRemoved) notices.push(`${duplicatesRemoved} päällekkäistä strike-riviä yhdistettiin.`);
           if (detectedExpiry.estimated) notices.push("Eräpäivä arvioitiin kuukausisopimuksen kolmanneksi perjantaiksi – tarkista päivämäärä.");
-          if (completed.estimatedIvCount) notices.push(`${completed.estimatedIvCount} puuttuvaa IV-arvoa täydennettiin saman striken toiselta puolelta.`);
+          if (completed.estimatedIvCount) notices.push(`${completed.estimatedIvCount} IV-arvoa täydennettiin saman tai lähimmän saatavilla olevan striken tiedoista. Tarkista arviot.`);
           if (completed.repairedQuoteCount) notices.push(`${completed.repairedQuoteCount} OCR:n desimaalivirhettä korjattiin.`);
 
           const config = readConfig();
           const validatedRows = validatedOptions();
           const validation = validate(config, validatedRows);
+          if (!Number.isFinite(detectedMaturity) && config.forward > 0) {
+            validation.messages.push("Maturiteettihintaa ei tunnistettu. Tarkista aiemmin syötetty hinta ja paina Laske avauspaikat.");
+          }
+          if (!detectedExpiry.value && config.expiry) {
+            validation.messages.push("Eräpäivää ei tunnistettu. Tarkista aiemmin syötetty päivä ja paina Laske avauspaikat.");
+          }
           if (completed.rows.length >= 2 && !validation.messages.length) {
             ocrStatus.textContent = `Valmis: ${completed.rows.length} yksilöllistä strike-riviä. Strategia laskettiin vasta yhdistetystä datasta. ${notices.join(" ")}`.trim();
             document.getElementById("analyzeButton").click();
           } else if (completed.rows.length >= 2) {
-            ocrStatus.textContent = `Valmis: ${completed.rows.length} yksilöllistä strike-riviä. ${notices.join(" ")} Tarkista vain korostetut puutteet.`.trim();
+            ocrStatus.textContent = `Valmis: ${completed.rows.length} yksilöllistä strike-riviä. ${notices.join(" ")} Tarkista tiedot ennen laskentaa.`.trim();
             showValidation(validation.messages);
             document.getElementById("verifyTitle").scrollIntoView({ behavior: "smooth", block: "start" });
           } else {
@@ -1630,6 +1697,7 @@ ${combinedText || "Tekstiä ei tunnistettu."}`);
       });
 
       document.getElementById("clearButton").addEventListener("click", () => {
+        document.getElementById("legacyIvNotice").hidden = true;
         chainRows = [];
         selectedFiles = [];
         previewUrls.forEach((url) => URL.revokeObjectURL(url));
@@ -1657,35 +1725,52 @@ ${combinedText || "Tekstiä ei tunnistettu."}`);
         document.getElementById("pasteBox").classList.toggle("open");
       });
 
+      function parseDecimal(value) {
+        const text = String(value ?? "").trim().replace(/[−–—]/g, "-").replace(",", ".");
+        return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) && Number.isFinite(Number(text))
+          ? Number(text) : NaN;
+      }
+
+      function parsePastedRow(line) {
+        const cells = (/[;\t]/.test(line) ? line.split(/[;\t]/) : line.trim().split(/\s+/)).map(v => v.trim());
+        const keys = Object.keys(blankRow()).filter(k => cells.length !== 7 || !k.endsWith("Delta"));
+        if (cells.length !== keys.length) return null;
+        const row = blankRow();
+        for (const [i, key] of keys.entries()) {
+          if (!cells[i]) continue;
+          const value = parseDecimal(key.endsWith("Iv") ? cells[i].replace(/%$/, "") : cells[i]);
+          if (!Number.isFinite(value)) return null;
+          row[key] = String(value);
+        }
+        return row.strike ? row : null;
+      }
+
       document.getElementById("importPasteButton").addEventListener("click", () => {
-        const text = document.getElementById("pasteArea").value.trim();
-        const imported = text.split(/\r?\n/).map((line) => {
-          const values = line.trim().split(/\t|;|\s{2,}|\s+/).filter(Boolean).map(numberValue);
-          if (values.length < 7 || values.some((value) => !Number.isFinite(value))) return null;
-          return {
-            strike: String(values[0]),
-            callIv: String(values[1]),
-            callSell: String(values[2]),
-            callBuy: String(values[3]),
-            putSell: String(values[4]),
-            putBuy: String(values[5]),
-            putIv: String(values[6])
-          };
-        }).filter(Boolean);
+        invalidateResults();
+        const lines = document.getElementById("pasteArea").value.split(/\r?\n/).filter(s => s.trim());
+        if (/^\s*strike\b/i.test(lines[0])) lines.shift();
+        const imported = lines.map(parsePastedRow);
+        if (imported.includes(null)) {
+          showValidation([`Tarkista tietorivi ${imported.indexOf(null) + 1}. Tarvitaan 7 tai 9 saraketta. Aiempi taulukko säilyi.`]);
+          return;
+        }
         if (imported.length) {
           chainRows = imported;
+          document.getElementById("legacyIvNotice").hidden = true;
           renderTable();
           saveState();
           document.getElementById("pasteBox").classList.remove("open");
         } else {
-          showValidation(["Liitetystä tekstistä ei löytynyt seitsemän numeroarvon rivejä."]);
+          showValidation(["Liitä vähintään yksi rivi, jossa on 7 tai 9 saraketta."]);
         }
       });
 
       document.getElementById("sampleButton").addEventListener("click", () => {
+        document.getElementById("legacyIvNotice").hidden = true;
         const today = new Date();
         const expiry = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 45);
         fields.underlying.value = "EU Stocks 50 (esimerkki)";
+        fields.margin.value = "";
         fields.expiry.value = isoDate(expiry);
         fields.maturityPrice.value = "6300";
         fields.pointValue.value = "1";
@@ -1730,12 +1815,30 @@ ${combinedText || "Tekstiä ei tunnistettu."}`);
       }
 
       function estimateDelta(type, forward, strike, ivPercent, years) {
-        const iv = ivPercent > 1 ? ivPercent / 100 : ivPercent;
-        if (!(forward > 0 && strike > 0 && iv > 0 && years > 0)) return NaN;
+        // Undiscounted Black forward delta. IV columns contain percentages.
+        const iv = ivPercent / 100;
+        if (![forward, strike, iv, years].every(x => Number.isFinite(x) && x > 0)) return NaN;
         const sigmaT = iv * Math.sqrt(years);
         const d1 = (Math.log(forward / strike) + .5 * iv * iv * years) / sigmaT;
-        const callDelta = normalCdf(d1);
-        return type === "call" ? callDelta : callDelta - 1;
+        return type === "call" ? normalCdf(d1) : -normalCdf(-d1);
+      }
+
+      function validDelta(type, value) {
+        return Number.isFinite(value) && Math.abs(value) <= 1 &&
+          (type === "put" ? value < 0 : value > 0);
+      }
+
+      function optionDelta(type, row, forward, years) {
+        const given = row[type + "Delta"];
+        const supplied = row[type + "DeltaSupplied"] ?? (given != null && !Number.isNaN(given));
+        const value = supplied ? given : estimateDelta(type, forward, row.strike, row[type + "Iv"], years);
+        // Invalid supplied signs never fall back to an IV estimate.
+        return { value: validDelta(type, value) ? value : NaN, supplied };
+      }
+
+      function calendarDays(expiry, today = new Date()) {
+        // Count local calendar dates, independently of time of day and DST.
+        return (Date.parse(expiry + "T00:00:00Z") - Date.parse(isoDate(today) + "T00:00:00Z")) / 86400000;
       }
 
       function expiryPnlPoints(credit, putStrike, callStrike, settlement) {
@@ -1746,54 +1849,53 @@ ${combinedText || "Tekstiä ei tunnistettu."}`);
         return {
           underlying: fields.underlying.value.trim(),
           expiry: fields.expiry.value,
-          forward: numberValue(fields.maturityPrice.value),
-          pointValue: numberValue(fields.pointValue.value),
-          riskBudget: numberValue(fields.riskBudget.value),
+          dte: calendarDays(fields.expiry.value),
+          forward: fields.maturityPrice.valueAsNumber,
+          pointValue: fields.pointValue.valueAsNumber,
+          riskBudget: fields.riskBudget.valueAsNumber,
           currency: fields.currency.value,
-          size: numberValue(fields.positionSize.value),
-          margin: numberValue(fields.margin.value)
+          size: fields.positionSize.valueAsNumber,
+          margin: fields.margin.valueAsNumber
         };
       }
 
       function validatedOptions() {
         return chainRows.map((row) => ({
-          strike: numberValue(row.strike),
-          callIv: numberValue(row.callIv),
-          callDelta: numberValue(row.callDelta),
-          callSell: numberValue(row.callSell),
-          callBuy: numberValue(row.callBuy),
-          putSell: numberValue(row.putSell),
-          putBuy: numberValue(row.putBuy),
-          putDelta: numberValue(row.putDelta),
-          putIv: numberValue(row.putIv)
+          strike: parseDecimal(row.strike),
+          callIv: parseDecimal(row.callIv),
+          callDelta: parseDecimal(row.callDelta),
+          callDeltaSupplied: String(row.callDelta ?? "").trim() !== "",
+          callSell: parseDecimal(row.callSell),
+          callBuy: parseDecimal(row.callBuy),
+          putSell: parseDecimal(row.putSell),
+          putBuy: parseDecimal(row.putBuy),
+          putDelta: parseDecimal(row.putDelta),
+          putDeltaSupplied: String(row.putDelta ?? "").trim() !== "",
+          putIv: parseDecimal(row.putIv)
         }));
       }
 
       function renderDebugTable(config, rows) {
-        const expiryDate = config.expiry ? new Date(`${config.expiry}T12:00:00`) : null;
-        const years = expiryDate ? Math.max((expiryDate - new Date()) / 31536000000, 0) : NaN;
+        const years = config.dte / 365;
         const hasForward = Number.isFinite(config.forward) && config.forward > 0;
         const quote = (value) => Number.isFinite(value) ? formatNumber(value, 3) : "–";
         const deltaCell = (type, row) => {
-          const iv = type === "put" ? row.putIv : row.callIv;
-          const captured = type === "put" ? row.putDelta : row.callDelta;
-          const estimated = estimateDelta(type, config.forward, row.strike, iv, years);
-          if (Number.isFinite(estimated)) return `${formatNumber(estimated, 4)} (IV-arvio)`;
-          if (Number.isFinite(captured)) return `${formatNumber(captured, 4)} (kuvasta)`;
-          return "–";
+          const delta = optionDelta(type, row, config.forward, years);
+          if (!Number.isFinite(delta.value)) return delta.supplied ? "Virheellinen Δ" : "–";
+          return `${signedDelta.format(delta.value)} (${delta.supplied ? "taulukosta" : "IV-arvio"})`;
         };
         const statusFor = (row) => {
-          if (!Number.isFinite(row.strike)) return { ok: false, text: "Hylätty: strike puuttuu tai ei ole numero" };
+          if (!(row.strike > 0)) return { ok: false, text: "Hylätty · virheellinen strike" };
           if (!hasForward) return { ok: false, text: "Hylätty: maturiteettihinta puuttuu, OTM-puolta ei voi määrittää" };
           if (row.strike === config.forward) return { ok: false, text: "Hylätty: ATM-strike, ei OTM put eikä OTM call" };
           const type = row.strike < config.forward ? "put" : "call";
           const sell = type === "put" ? row.putSell : row.callSell;
           const buy = type === "put" ? row.putBuy : row.callBuy;
-          const iv = type === "put" ? row.putIv : row.callIv;
-          const captured = type === "put" ? row.putDelta : row.callDelta;
+          const delta = optionDelta(type, row, config.forward, years);
           if (!Number.isFinite(sell) || !Number.isFinite(buy)) return { ok: false, text: `Hylätty OTM ${type}: SELL- tai BUY-hinta puuttuu` };
           if (buy < sell) return { ok: false, text: `Hylätty OTM ${type}: BUY on pienempi kuin SELL` };
-          if (!Number.isFinite(captured) && !Number.isFinite(iv)) return { ok: false, text: `Hylätty OTM ${type}: delta ja IV puuttuvat` };
+          if (sell <= 0) return { ok: false, text: `Hylätty OTM ${type} · SELL ei ole positiivinen` };
+          if (!Number.isFinite(delta.value)) return { ok: false, text: `Hylätty OTM ${type} · tarkista delta tai IV` };
           return { ok: true, text: `Hyväksytty OTM ${type}` };
         };
         const body = rows.map((row) => {
@@ -1808,12 +1910,20 @@ ${combinedText || "Tekstiä ei tunnistettu."}`);
           </tr>`;
         }).join("");
         debugTableWrap.innerHTML = rows.length ? `<table class="debug-table">
-          <thead><tr><th>Strike</th><th>Call SELL</th><th>Call BUY</th><th>Put SELL</th><th>Put BUY</th><th>Call IV</th><th>Put IV</th><th>Arvioitu call Δ</th><th>Arvioitu put Δ</th><th>Käyttö / hylkäyssyy</th></tr></thead>
+          <thead><tr><th>Strike</th><th>Call SELL</th><th>Call BUY</th><th>Put SELL</th><th>Put BUY</th><th>Call IV %</th><th>Put IV %</th><th>Call Δ</th><th>Put Δ</th><th>Käyttö / hylkäyssyy</th></tr></thead>
           <tbody>${body}</tbody></table>` : "<p>Ei tunnistettuja strike-rivejä.</p>";
       }
 
       function showValidation(messages) {
-        validationBox.innerHTML = `<strong>Tarkista nämä:</strong><ul>${messages.map((message) => `<li>${message}</li>`).join("")}</ul>`;
+        const title = document.createElement("strong");
+        title.textContent = "Tarkista syötteet";
+        const list = document.createElement("ul");
+        for (const message of messages) {
+          const item = document.createElement("li");
+          item.textContent = message;
+          list.appendChild(item);
+        }
+        validationBox.replaceChildren(title, list);
         validationBox.style.display = "block";
       }
 
@@ -1825,34 +1935,50 @@ ${combinedText || "Tekstiä ei tunnistettu."}`);
         if (!(config.pointValue > 0)) messages.push("Pistearvon pitää olla suurempi kuin nolla.");
         if (!(config.size > 0)) messages.push("Koon pitää olla suurempi kuin nolla.");
         if (!(config.riskBudget > 0)) messages.push("Riskibudjetin pitää olla suurempi kuin nolla.");
-        if (config.expiry) {
-          const dte = Math.round((new Date(`${config.expiry}T12:00:00`) - new Date()) / 86400000);
-          if (dte <= 0) messages.push("Eräpäivän pitää olla tulevaisuudessa.");
-        }
+        if (config.expiry && !(config.dte > 0)) messages.push("Eräpäivän pitää olla tulevaisuudessa.");
+        if (config.margin < 0) messages.push("Marginaali ei voi olla negatiivinen.");
+        rows.forEach((row, i) => {
+          for (const type of ["put", "call"]) {
+            if (!row[type + "DeltaSupplied"] || validDelta(type, row[type + "Delta"])) continue;
+            const range = type === "put" ? "PUT-deltan pitää olla negatiivinen (−1 ≤ Δ < 0)" :
+                                           "CALL-deltan pitää olla positiivinen (0 < Δ ≤ 1)";
+            messages.push(`Rivi ${i + 1} · ${range}. Korjaa arvo tai tyhjennä kenttä IV-arviota varten.`);
+            chainBody.rows[i]?.querySelector(`[aria-label^="${type}Delta,"]`)?.setAttribute("aria-invalid", "true");
+          }
+        });
         const quotedPuts = rows.filter((row) =>
-          row.strike < config.forward &&
+          row.strike > 0 && row.strike < config.forward && row.putSell > 0 &&
           [row.putSell, row.putBuy].every(Number.isFinite) &&
           row.putBuy >= row.putSell
         );
         const quotedCalls = rows.filter((row) =>
-          row.strike > config.forward &&
+          row.strike > config.forward && row.callSell > 0 &&
           [row.callSell, row.callBuy].every(Number.isFinite) &&
           row.callBuy >= row.callSell
         );
-        const puts = quotedPuts.filter((row) => Number.isFinite(row.putDelta) || Number.isFinite(row.putIv));
-        const calls = quotedCalls.filter((row) => Number.isFinite(row.callDelta) || Number.isFinite(row.callIv));
-        if (!quotedPuts.length) messages.push("Kuvasta ei löytynyt OTM put -rivin SELL- ja BUY-hintoja.");
-        else if (!puts.length) messages.push("OTM put -riveiltä puuttuu sekä delta että IV, jonka avulla delta voidaan arvioida.");
-        if (!quotedCalls.length) messages.push("Kuvasta ei löytynyt OTM call -rivin SELL- ja BUY-hintoja.");
-        else if (!calls.length) messages.push("OTM call -riveiltä puuttuu sekä delta että IV, jonka avulla delta voidaan arvioida.");
+        const usable = type => row => Number.isFinite(optionDelta(type, row, config.forward, config.dte / 365).value);
+        const puts = quotedPuts.filter(usable("put"));
+        const calls = quotedCalls.filter(usable("call"));
+        const checkDelta = messages.length === 0;
+        if (!quotedPuts.length) messages.push("Tarkista OTM PUT. Tarvitaan positiivinen strike ja hinnat 0 < SELL ≤ BUY.");
+        else if (!puts.length && checkDelta) messages.push("Tarkista OTM PUT -rivien delta tai positiivinen IV.");
+        if (!quotedCalls.length) messages.push("Tarkista OTM CALL. Tarvitaan positiivinen strike ja hinnat 0 < SELL ≤ BUY.");
+        else if (!calls.length && checkDelta) messages.push("Tarkista OTM CALL -rivien delta tai positiivinen IV.");
         return { messages, puts, calls };
       }
 
       function buildCandidate(put, call, config, years, scenarioMoves) {
-        const estimatedPutDelta = estimateDelta("put", config.forward, put.strike, put.putIv, years);
-        const estimatedCallDelta = estimateDelta("call", config.forward, call.strike, call.callIv, years);
-        const putDelta = Number.isFinite(put.putDelta) ? put.putDelta : estimatedPutDelta;
-        const callDelta = Number.isFinite(call.callDelta) ? call.callDelta : estimatedCallDelta;
+        const putOption = optionDelta("put", put, config.forward, years);
+        const callOption = optionDelta("call", call, config.forward, years);
+        const putDelta = putOption.value;
+        const callDelta = callOption.value;
+        if (!validDelta("put", putDelta) || !validDelta("call", callDelta)) {
+          throw new RangeError("Tarkista PUT- ja CALL-deltat.");
+        }
+        // The chain quotes option deltas. One sold pair has two negative quantities.
+        const shortPutDelta = -putDelta;
+        const shortCallDelta = -callDelta;
+        const netDelta = shortPutDelta + shortCallDelta;
         const credit = put.putSell + call.callSell;
         const spread = (put.putBuy - put.putSell) + (call.callBuy - call.callSell);
         const lowerBreakeven = put.strike - credit;
@@ -1877,7 +2003,12 @@ ${combinedText || "Tekstiä ei tunnistettu."}`);
           lowerDistance: (config.forward - lowerBreakeven) / config.forward * 100,
           upperDistance: (upperBreakeven - config.forward) / config.forward * 100,
           maxProfit: credit * config.pointValue * config.size,
-          netDelta: putDelta + callDelta,
+          putSource: putOption.supplied ? "taulukosta" : "IV-arvio",
+          callSource: callOption.supplied ? "taulukosta" : "IV-arvio",
+          shortPutDelta,
+          shortCallDelta,
+          netDelta,
+          positionDelta: netDelta * config.size,
           scenarios
         };
       }
@@ -1892,9 +2023,11 @@ ${combinedText || "Tekstiä ei tunnistettu."}`);
       }
 
       function inferAtmIv(rows, forward) {
-        const nearest = [...rows].sort((a, b) => Math.abs(a.strike - forward) - Math.abs(b.strike - forward));
+        const nearest = rows.filter(row => row.strike > 0)
+          .sort((a, b) => Math.abs(a.strike - forward) - Math.abs(b.strike - forward));
         for (const row of nearest) {
-          const values = [row.callIv, row.putIv].filter(Number.isFinite).map((value) => value > 1 ? value / 100 : value);
+          const values = [row.callIv, row.putIv].filter(value => Number.isFinite(value) && value > 0)
+            .map(value => value / 100);
           if (values.length) return values.reduce((sum, value) => sum + value, 0) / values.length;
         }
         return NaN;
@@ -1912,17 +2045,13 @@ ${combinedText || "Tekstiä ei tunnistettu."}`);
       }
 
       function renderResults(config, rows, puts, calls) {
-        const now = new Date();
         const expiryDate = new Date(`${config.expiry}T12:00:00`);
-        const dte = Math.round((expiryDate - now) / 86400000);
+        const dte = config.dte;
         const years = dte / 365;
         function closestLeg(rowsForSide, type, targetDelta) {
           return rowsForSide
             .map((row) => {
-              const iv = type === "put" ? row.putIv : row.callIv;
-              const capturedDelta = type === "put" ? row.putDelta : row.callDelta;
-              const estimatedDelta = estimateDelta(type, config.forward, row.strike, iv, years);
-              const delta = Math.abs(Number.isFinite(capturedDelta) ? capturedDelta : estimatedDelta);
+              const delta = Math.abs(optionDelta(type, row, config.forward, years).value);
               return { row, delta, difference: Math.abs(delta - targetDelta) };
             })
             .filter((item) => Number.isFinite(item.delta))
@@ -1988,24 +2117,26 @@ ${combinedText || "Tekstiä ei tunnistettu."}`);
               <div class="legs">
                 <div class="leg">
                   <span>Myy PUT</span>
-                  <strong>${formatNumber(c.put.strike, 0)}</strong>
-                  <small>SELL ${formatNumber(c.put.putSell)} · arvioitu Δ ${formatNumber(c.putDelta, 3)} · ero tavoitteeseen ${formatNumber(selection.putDifference, 3)}</small>
+                  <strong>${formatNumber(c.put.strike)}</strong>
+                  <small>SELL ${formatNumber(c.put.putSell)} · option Δ ${signedDelta.format(c.putDelta)} (${c.putSource})<br>Myyty Δ ${signedDelta.format(c.shortPutDelta)} · ero tavoitteeseen ${formatNumber(selection.putDifference, 3)}</small>
                   ${selection.putRepeated ? `<em class="same-strike">sama lähin saatavilla oleva strike</em>` : ""}
                 </div>
                 <div class="leg">
                   <span>Myy CALL</span>
-                  <strong>${formatNumber(c.call.strike, 0)}</strong>
-                  <small>SELL ${formatNumber(c.call.callSell)} · arvioitu Δ +${formatNumber(c.callDelta, 3)} · ero tavoitteeseen ${formatNumber(selection.callDifference, 3)}</small>
+                  <strong>${formatNumber(c.call.strike)}</strong>
+                  <small>SELL ${formatNumber(c.call.callSell)} · option Δ ${signedDelta.format(c.callDelta)} (${c.callSource})<br>Myyty Δ ${signedDelta.format(c.shortCallDelta)} · ero tavoitteeseen ${formatNumber(selection.callDifference, 3)}</small>
                   ${selection.callRepeated ? `<em class="same-strike">sama lähin saatavilla oleva strike</em>` : ""}
                 </div>
               </div>
               <div class="metric-list">
                 <div class="metric"><span>Kokonaispreemio</span><strong>${formatNumber(c.credit)} p · ${money(c.maxProfit, config.currency)}</strong></div>
-                <div class="metric"><span>Heti maksettava spread</span><strong>${formatNumber(c.spread)} p · ${formatNumber(c.spreadPercent, 1)} %</strong></div>
+                <div class="metric"><span>Yhdistetty spread</span><strong>${formatNumber(c.spread)} p · ${formatNumber(c.spreadPercent, 1)} %</strong></div>
                 <div class="metric"><span>Breakevenit</span><strong>${formatNumber(c.lowerBreakeven)} / ${formatNumber(c.upperBreakeven)}</strong></div>
                 <div class="metric"><span>BE-etäisyydet</span><strong>−${formatNumber(c.lowerDistance, 1)} % / +${formatNumber(c.upperDistance, 1)} %</strong></div>
                 <div class="metric"><span>Strike-etäisyydet</span><strong>−${formatNumber(c.putDistance, 1)} % / +${formatNumber(c.callDistance, 1)} %</strong></div>
-                <div class="metric"><span>Nettodelta-arvio</span><strong>${formatNumber(c.netDelta, 3)}</strong></div>
+                <div class="metric"><span>Nettodelta / pari</span><strong class="net-delta">${signedDelta.format(c.netDelta)}</strong></div>
+                ${config.size !== 1 ? `<div class="metric"><span>Koko position delta</span><strong class="position-delta">${signedDelta.format(c.positionDelta)}</strong></div>` : ""}
+                <p class="delta-note">${deltaInterpretation(c.netDelta)}</p>
                 <div class="metric"><span>50 % takaisinostotaso</span><strong>${formatNumber(c.credit * .5)} p</strong></div>
                 ${Number.isFinite(config.margin) && config.margin > 0 ? `<div class="metric"><span>Preemio / marginaali</span><strong>${formatNumber(c.maxProfit / config.margin * 100, 1)} %</strong></div>` : ""}
               </div>
@@ -2019,7 +2150,7 @@ ${combinedText || "Tekstiä ei tunnistettu."}`);
         const moveRows = [
           { label: "−10 %", settlement: config.forward * .90 },
           { label: "−5 %", settlement: config.forward * .95 },
-          ...(Number.isFinite(expectedMove) ? [{ label: "−1 SD", settlement: config.forward - expectedMove }] : []),
+          ...(Number.isFinite(expectedMove) && expectedMove <= config.forward ? [{ label: "−1 SD", settlement: config.forward - expectedMove }] : []),
           ...(Number.isFinite(expectedMove) ? [{ label: "+1 SD", settlement: config.forward + expectedMove }] : []),
           { label: "+5 %", settlement: config.forward * 1.05 },
           { label: "+10 %", settlement: config.forward * 1.10 }
@@ -2037,8 +2168,10 @@ ${combinedText || "Tekstiä ei tunnistettu."}`);
             <div class="summary-item"><span>21 DTE -päivä</span><strong>${fiDate(isoDate(twentyOneDte))}</strong></div>
           </div>
           <div class="notice danger"><strong>Riskibudjetti ei ole tappion yläraja.</strong> Suojaamattoman short stranglen nousuriski on rajoittamaton ja laskuriski suuri. ${money(config.riskBudget, config.currency)} toimii tässä vain vertailurajana skenaarioille. Jos haluat aidon enimmäistappion, lisää suojaavat optiot eli muuta rakenne iron condoriksi.</div>
+          ${chainRows.some(row => row.fromOcr) ? `<div class="notice" id="ocrResultNotice"><strong>Tarkista kuvasta luetut tiedot.</strong> Vertaa erityisesti hintojen ja IV-lukujen desimaaleja sekä deltojen etumerkkejä alkuperäiseen kuvaan.</div>` : ""}
           ${dataWarning}
           <div class="candidate-grid">${cards}</div>
+          <p class="paste-help">Molemmat optiot myydään, joten niiden deltojen etumerkit vaihtuvat. Nettodelta lasketaan ennen pyöristystä. Lähes neutraalin parin rajana on ±0,010. IV-arvio käyttää maturiteettihintaa ilman korkodiskonttausta. Spread kuvaa välitöntä takaisinostoa samoilla noteerauksilla.</p>
 
           <h3 class="scenario-heading">Tulos eräpäivänä eri päätöstasoilla</h3>
           <div class="table-wrap">
@@ -2076,6 +2209,7 @@ ${combinedText || "Tekstiä ei tunnistettu."}`);
       }
 
       document.getElementById("analyzeButton").addEventListener("click", () => {
+        invalidateResults();
         const config = readConfig();
         const rows = validatedOptions();
         renderDebugTable(config, rows);
